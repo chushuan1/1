@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数字生命控制台 · 如我所书 · Digital Life Console</title>
+<link rel="stylesheet" href="style.css">
+<script>
+  // Wallpaper Engine (Web Wallpaper) bridge — queue properties until app.js is ready
+  window.__weQueue = [];
+  window.wallpaperPropertyListener = {
+    applyUserProperties: function (p) { window.__weQueue.push(['user', p]); },
+    applyGeneralProperties: function (p) { window.__weQueue.push(['general', p]); },
+    setPaused: function (v) { window.__weQueue.push(['paused', v]); }
+  };
+</script>
+</head>
+<body>
+<div id="stage">
+  <canvas id="bgCanvas"></canvas>
+  <div class="grid-overlay"></div>
+  <div class="scanlines"></div>
+  <div class="vignette"></div>
+
+  <canvas id="petCanvas"></canvas>
+
+  <header class="topbar hud">
+    <div class="brand" hidden>
+      <svg class="brand-logo" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#9af3ff"/><stop offset=".55" stop-color="#35b9e0"/><stop offset="1" stop-color="#0c5f86"/>
+          </linearGradient>
+        </defs>
+        <circle cx="32" cy="32" r="27" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".45"/>
+        <path d="M12 35c3-12 16-19 28-16 7 2 11 6 14 11-3 5-7 9-14 11-12 4-22-1-28-6z" fill="url(#lg)"/>
+        <path d="M50 30l10-9c-1 7-1 14 1 21l-10-8z" fill="#35b9e0"/>
+        <circle cx="24" cy="29" r="3.2" fill="#04131c"/>
+        <circle cx="25" cy="28" r="1" fill="#eaffff"/>
+      </svg>
+      <div class="brand-text">
+        <strong>DEEPSEEK</strong>
+        <span>DIGITAL LIFE SIMULATOR</span>
+        <small>数字生命模拟器</small>
+      </div>
+    </div>
+
+    <div class="top-item"><span>550W MEMORY POOL</span><b id="topMem">38.1%</b></div>
+    <div class="top-item"><span>QUANTUM ARRAY / 8192</span><i class="barcode"></i></div>
+    <div class="top-item"><span>SYSTEM LINK 550W</span><b id="topLink" class="ok">ONLINE</b></div>
+    <div class="top-item"><span>ALERTS</span><b id="topAlert">·</b></div>
+    <div class="top-item"><span>SESSION ELAPSED</span><b id="sessionElapsed">00:00:00</b></div>
+    <button id="settingsBtn" class="icon-btn" title="设置" aria-label="设置">⚙</button>
+  </header>
+
+  <aside class="panel left hud" id="leftPanel">
+    <div class="panel-title">SYSTEM CORE / 550W <i class="live-dot"></i></div>
+
+    <div class="metric">
+      <div class="row"><span>COMPUTE LOAD</span><b id="mLoad">24%</b></div>
+      <div class="bar"><i id="bLoad" style="width:24%"></i></div>
+    </div>
+    <div class="metric">
+      <div class="row"><span>MEMORY POOL</span><b id="mMem">38.1%</b></div>
+      <div class="bar"><i id="bMem" style="width:38%"></i></div>
+    </div>
+    <div class="kv"><span>GPU</span><b id="mGpu">DETECTING…</b></div>
+    <div class="kv"><span>CPU</span><b id="mCpu">—</b></div>
+    <div class="kv"><span>OS</span><b id="mOs">—</b></div>
+    <div class="kv"><span>UPTIME</span><b id="mUptime">—</b></div>
+    <div class="kv"><span>LOCAL TIME</span><b id="mLocal">—</b></div>
+
+    <div class="section-label">LOCAL WEATHER <span id="wxCity">当地天气</span></div>
+    <div id="weatherList" class="emotion-list"></div>
+
+    <div class="section-label">IPV6 ROOT / BEIJING <span>根节点</span></div>
+    <div class="kv"><span>NODE</span><b>CN-BJ / ROOT-01</b></div>
+    <div class="kv"><span>CORE TEMP</span><b id="mTemp">—</b></div>
+    <div class="kv"><span>COOLANT</span><b id="mCoolant">—</b></div>
+    <div class="kv"><span>SYNC STATUS</span><b id="mSync" class="ok">SYNCHRONIZED</b></div>
+  </aside>
+
+  <aside class="panel right hud" id="rightPanel">
+    <div class="panel-title">DEEPSEEK / <span id="runLabel" class="ok">RUNNING</span> <i class="live-dot"></i></div>
+    <div id="logBox" class="log"></div>
+
+    <div class="section-label">COGNITION <span>认知状态</span></div>
+    <div class="kv"><span>RECOGNITION</span><b id="cRecog">ACTIVE</b></div>
+    <div class="kv"><span>DEDUCTION</span><b id="cDeduce">DORMANT</b></div>
+    <div class="kv"><span>SUBJECT</span><b id="cSubject">USER</b></div>
+    <div class="kv"><span>SCENE</span><b id="cScene">DESKTOP / NIGHT</b></div>
+    <div class="kv"><span>THINKING</span><b id="cThink">IDLE</b></div>
+    <div class="kv"><span>STATE</span><b id="cState">CALM</b></div>
+
+    <div class="section-label">BEHAVIOR PARAMETERS <span>行为参数</span></div>
+    <div class="metric"><div class="row"><span>CURIOSITY</span><b id="pCur">—</b></div><div class="bar"><i id="bCur"></i></div></div>
+    <div class="metric"><div class="row"><span>TRUST</span><b id="pTru">—</b></div><div class="bar"><i id="bTru"></i></div></div>
+    <div class="metric"><div class="row"><span>ENERGY</span><b id="pEne">—</b></div><div class="bar"><i id="bEne"></i></div></div>
+    <div class="metric"><div class="row"><span>AFFECTION</span><b id="pAff">—</b></div><div class="bar"><i id="bAff"></i></div></div>
+
+    <div class="confidence">
+      <span>SYSTEM CONFIDENCE</span>
+      <b id="mConf">89.2%</b>
+    </div>
+    <div class="status-line"><span class="ok">●</span> 本地会话 / 仅本机访问</div>
+  </aside>
+
+  <footer class="bottombar hud">
+    <div class="bottom-block">
+      <span>SYSTEM TIME / 系统时间</span>
+      <b id="clockBig">—</b>
+    </div>
+    <div class="bottom-block grow">
+      <span>DAYTIME CAPACITY <em id="dayPct">—</em></span>
+      <div class="bar big"><i id="dayBar"></i></div>
+    </div>
+    <div class="bottom-block">
+      <span>ELAPSED RATIO</span>
+      <b id="elapsedPct">—</b>
+    </div>
+    <div class="bottom-block">
+      <span>FPS</span>
+      <b id="fpsVal">—</b>
+    </div>
+  </footer>
+
+  <div id="speech" class="speech" hidden></div>
+  <div id="hint" class="hint">点击《如我所书》翻页 · 移动鼠标让书倾斜 · ⚙ 设置 · H 隐藏界面</div>
+
+  <div id="settings" class="settings" hidden>
+    <div class="settings-head">设置 <button id="settingsClose" class="icon-btn" aria-label="关闭">✕</button></div>
+    <label class="opt"><span>显示 HUD 面板</span><input type="checkbox" id="optPanels" checked></label>
+    <label class="opt"><span>显示底部时钟</span><input type="checkbox" id="optClock" checked></label>
+    <label class="opt"><span>浮游粒子</span><input type="checkbox" id="optParticles" checked></label>
+    <label class="opt"><span>网格背景</span><input type="checkbox" id="optGrid" checked></label>
+    <label class="opt"><span>角色大小 <em id="optScaleVal">100%</em></span><input type="range" id="optScale" min="70" max="130" value="100"></label>
+    <label class="opt"><span>帧率上限 <em id="optFpsVal">60</em></span><input type="range" id="optFps" min="30" max="60" step="5" value="60"></label>
+    <label class="opt"><span>主题色</span>
+      <select id="optAccent">
+        <option value="cyan">深海青</option>
+        <option value="amber">琥珀金</option>
+        <option value="violet">星云紫</option>
+        <option value="emerald">翡翠绿</option>
+        <option value="rose">夜樱粉</option>
+      </select>
+    </label>
+    <div class="settings-foot">设置会自动保存在本机（localStorage）。</div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
