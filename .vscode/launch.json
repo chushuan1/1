@@ -1,0 +1,12 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Wallpaper (Edge Debug)",
+      "type": "msedge",
+      "request": "launch",
+      "url": "file:///E:/2/1/index.html",
+      "webRoot": "${workspaceFolder}"
+    }
+  ]
+}
