@@ -1,5 +1,3 @@
-/* 数字生命控制台 · Digital Life Console — original interactive HUD wallpaper
-   中央主体：《如我所书》魔法书（崩坏：星穹铁道 翁法罗斯意象，原创手绘 Canvas 动画） */
 (() => {
   'use strict';
 
@@ -48,7 +46,6 @@
   };
 
   /* ---------------- state ---------------- */
-  // 中央主体开关：false = 中间清空（只保留 HUD 面板与背景），true = 显示《如我所书》书本
   const SHOW_CENTER = false;
   const now0 = performance.now();
   const book = {
