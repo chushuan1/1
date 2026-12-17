@@ -1,4 +1,4 @@
-/* 星空 · 星座控制台 — 主逻辑：星空投影渲染、南北半球切换、点击星座路由、详情页 */
+﻿/* 星空 · 星座控制台 — 主逻辑：星空投影渲染、南北半球切换、点击星座路由、详情页 */
 (function () {
   'use strict';
 
@@ -36,7 +36,7 @@
     hemi: new URLSearchParams(location.search).get('hemi') === 'S' ? 'S' : 'N',
     hover: null,
     mouse: { x: -9999, y: -9999 },
-    W: 0, H: 0, dpr: 1, cx: 0, cy: 0, R: 0,
+    W: 0, H: 0, dpr: 1, cx: 0, cy: 0, R: 0, yShift: 0,
     proj: null,
     bgStars: [],
     view: 'sky',
@@ -131,7 +131,7 @@
   }
 
   function layout() {
-    const { hemi, W, H } = state;
+    const { hemi, W, H, yShift } = state;
     const cons = [];
     for (const c of CONS) {
       if (c.hemi !== hemi) continue;
@@ -148,7 +148,7 @@
             if (hi < 0 || lo > 360) continue;
             lines.push(run.map(([ra, dec]) => {
               const xx = (ra + k * 360) / 360 * W;
-              const yy = hemi === 'N' ? (90 - dec) / 90 * H : (-dec) / 90 * H;
+              const yy = (hemi === 'N' ? (90 - dec) / 90 * H : (-dec) / 90 * H) - yShift;
               return [xx, yy];
             }));
           }
@@ -157,7 +157,7 @@
       if (!lines.length) continue;
       const ctr = project(centerRa, clamp(c.dec, hemi === 'N' ? 0 : -90, hemi === 'N' ? 90 : 0), hemi, W, H);
       ctr[0] = clamp(ctr[0], 28, W - 28);
-      ctr[1] = clamp(ctr[1], 84, H - 28);
+      ctr[1] = clamp(ctr[1] - yShift, 84, H - 28);
       cons.push({
         c, lines, ctr, labelR: 0,
         clickable: true,
@@ -189,7 +189,8 @@
     for (const s of STARS) {
       const [lon, dec, mag, bv] = s;
       if (hemi === 'N' ? dec < 0 : dec >= 0) continue;
-      const [x, y] = project(lon, dec, hemi, W, H);
+      const [x, y0] = project(lon, dec, hemi, W, H);
+      const y = y0 - yShift;
       if (x < -4 || x > W + 4 || y < -4 || y > H + 4) continue;
       stars.push({ x, y, mag, bv, phase: Math.random() * 6.28, speed: 0.6 + Math.random() * 1.6 });
     }
@@ -206,6 +207,7 @@
     state.cx = state.W / 2;
     state.cy = state.H / 2;
     state.R = Math.min(state.W, state.H) * 0.42;
+    state.yShift = state.hemi === 'N' ? state.H * 0.05 : 0;
     makeBgStars();
     layout();
   }
@@ -250,8 +252,9 @@
       const x = a / 12 * W;
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
     }
+    const yShift = state.yShift;
     for (let dec = 15; dec < 90; dec += 15) {
-      const y = hemi === 'N' ? (90 - dec) / 90 * H : dec / 90 * H;
+      const y = (hemi === 'N' ? (90 - dec) / 90 * H : dec / 90 * H) - yShift;
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
     }
     ctx.strokeStyle = 'rgba(140,180,255,0.16)';
@@ -259,7 +262,7 @@
     // 赤道线
     ctx.strokeStyle = 'rgba(140,180,255,0.26)';
     ctx.beginPath();
-    if (hemi === 'N') { ctx.moveTo(0, H - 0.5); ctx.lineTo(W, H - 0.5); }
+    if (hemi === 'N') { ctx.moveTo(0, H - yShift - 0.5); ctx.lineTo(W, H - yShift - 0.5); }
     else { ctx.moveTo(0, 0.5); ctx.lineTo(W, 0.5); }
     ctx.stroke();
 
@@ -273,7 +276,7 @@
     }
     ctx.textAlign = 'left';
     for (let dec = 15; dec < 90; dec += 15) {
-      const y = hemi === 'N' ? (90 - dec) / 90 * H : dec / 90 * H;
+      const y = (hemi === 'N' ? (90 - dec) / 90 * H : dec / 90 * H) - yShift;
       ctx.fillText(hemi === 'N' ? `+${dec}°` : `-${dec}°`, 10, Math.max(12, Math.min(H - 12, y - 8)));
     }
     ctx.textAlign = 'center';
@@ -433,6 +436,7 @@
     state.hover = null;
     hoverCard.hidden = true;
     hemiButtons.forEach((b) => b.classList.toggle('on', b.dataset.hemi === h));
+    state.yShift = state.hemi === 'N' ? state.H * 0.05 : 0;
     layout();
     updateCount();
   }
