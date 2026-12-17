@@ -1,4 +1,4 @@
-﻿/* 星空 · 星座控制台 — 主逻辑：星空投影渲染、南北半球切换、点击星座路由、详情页 */
+/* 星空 · 星座控制台 — 主逻辑：星空投影渲染、南北半球切换、点击星座路由、详情页 */
 (function () {
   'use strict';
 
@@ -36,7 +36,7 @@
     hemi: new URLSearchParams(location.search).get('hemi') === 'S' ? 'S' : 'N',
     hover: null,
     mouse: { x: -9999, y: -9999 },
-    W: 0, H: 0, dpr: 1, cx: 0, cy: 0, R: 0, yShift: 0,
+    W: 0, H: 0, dpr: 1, cx: 0, cy: 0, R: 0, fit: null,
     proj: null,
     bgStars: [],
     view: 'sky',
@@ -73,32 +73,69 @@
     let v = ((d + 180) % 360 + 360) % 360 - 180;
     return v;
   };
-  // 返回屏幕坐标：横轴 RA(0–360°)，纵轴按所选半球铺满整页（北：+90 在上、0 在下；南：0 在上、-90 在下）
-  function project(ra, dec, hemi, W, H) {
-    const x = wrap360(ra) / 360 * W;
-    const y = hemi === 'N' ? (90 - dec) / 90 * H : (-dec) / 90 * H;
-    return [x, y];
+  // 计算内容适配矩形：把赤纬范围与赤经展开整体缩放到页面中央并留边距，
+  // 接缝选在切分星座最少的角度，所有内容都裁剪在矩形内，不会跑出网页。
+  function computeFit(hemi, W, H) {
+    const padX = Math.max(14, W * 0.03);
+    const L = padX, R = W - padX;
+    const T = Math.min(62, H * 0.12);
+    const B = H - Math.min(52, H * 0.1);
+    let decLo = Infinity, decHi = -Infinity;
+    const runs = [];
+    for (const c of CONS) {
+      if (c.hemi !== hemi) continue;
+      const cr = wrap360(c.ra);
+      for (const line of c.lines) {
+        // 完整画出该半球的每个星座（不按赤道截断，避免星座被页面边缘切掉）
+        const uw = line.map((p) => [cr + wrap180(p[0] - cr), p[1]]);
+        let mn = Infinity, mx = -Infinity;
+        for (const p of uw) {
+          if (p[1] < decLo) decLo = p[1];
+          if (p[1] > decHi) decHi = p[1];
+          if (p[0] < mn) mn = p[0];
+          if (p[0] > mx) mx = p[0];
+        }
+        runs.push([mn, mx]);
+      }
+    }
+    if (!isFinite(decLo)) { decLo = hemi === 'N' ? 0 : -90; decHi = hemi === 'N' ? 90 : 0; }
+    // 在 0..359° 里找让“被接缝切断的连线”最少的接缝角度
+    let seam = 0, bestCross = Infinity;
+    for (let a = 0; a < 360; a++) {
+      let cross = 0;
+      for (const [mn, mx] of runs) {
+        const span = mx - mn;
+        if (span >= 359.999 || ((a - mn) % 360 + 360) % 360 < span - 1e-9) cross++;
+      }
+      if (cross < bestCross) { bestCross = cross; seam = a; }
+    }
+    return { L, R, T, B, w: R - L, h: B - T, seam, decLo, decHi };
   }
-  // 把折线按所选半球的赤纬范围裁剪（跨赤道/跨极点的连线自动截断）
-  function clipPolyline(points, hemi) {
-    const lo = hemi === 'N' ? 0 : -90, hi = hemi === 'N' ? 90 : 0;
+  function fitX(fit, ra) { return fit.L + wrap360(ra - fit.seam) / 360 * fit.w; }
+  function fitY(fit, dec) {
+    const t = (fit.decHi - dec) / Math.max(1e-6, fit.decHi - fit.decLo);
+    return fit.T + clamp(t, 0, 1) * fit.h;
+  }
+  function fitProj(fit, ra, dec) { return [fitX(fit, ra), fitY(fit, dec)]; }
+  // 把折线按赤经区间 [lo, hi] 裁剪（接缝处截断，保证不画出内容矩形）
+  function clipPolylineRA(points, lo, hi) {
     const runs = [];
     let cur = [];
     for (let i = 0; i < points.length - 1; i++) {
       const x1 = points[i][0], y1 = points[i][1], x2 = points[i + 1][0], y2 = points[i + 1][1];
-      const dy = y2 - y1;
+      const dx = x2 - x1;
       let t0 = 0, t1 = 1, ok = true;
-      if (dy === 0) {
-        if (y1 < lo || y1 > hi) ok = false;
+      if (dx === 0) {
+        if (x1 < lo || x1 > hi) ok = false;
       } else {
-        const tA = (lo - y1) / dy, tB = (hi - y1) / dy;
+        const tA = (lo - x1) / dx, tB = (hi - x1) / dx;
         t0 = Math.max(t0, Math.min(tA, tB));
         t1 = Math.min(t1, Math.max(tA, tB));
         if (t0 > t1) ok = false;
       }
       if (!ok) { if (cur.length >= 2) runs.push(cur); cur = []; continue; }
-      const ax = x1 + (x2 - x1) * t0, ay = y1 + dy * t0;
-      const bx = x1 + (x2 - x1) * t1, by = y1 + dy * t1;
+      const ax = x1 + dx * t0, ay = y1 + (y2 - y1) * t0;
+      const bx = x1 + dx * t1, by = y1 + (y2 - y1) * t1;
       if (cur.length === 0) {
         cur.push([ax, ay]);
       } else {
@@ -131,7 +168,10 @@
   }
 
   function layout() {
-    const { hemi, W, H, yShift } = state;
+    const { hemi, W, H } = state;
+    const fit = computeFit(hemi, W, H);
+    state.fit = fit;
+    const labelFont = clamp(Math.min(W, H) * 0.016, 11, 15);
     const cons = [];
     for (const c of CONS) {
       if (c.hemi !== hemi) continue;
@@ -139,25 +179,25 @@
       const lines = [];
       for (const line of c.lines) {
         // 以星座中心赤经展开经度，避免跨 0h/24h 接缝的连线断裂
-        const unwrapped = line.map((p) => [centerRa + wrap180(p[0] - centerRa), p[1]]);
-        for (const run of clipPolyline(unwrapped, hemi)) {
-          const ras = run.map((p) => p[0]);
-          const minRa = Math.min(...ras), maxRa = Math.max(...ras);
-          for (let k = -2; k <= 2; k++) {
-            const lo = minRa + k * 360, hi = maxRa + k * 360;
-            if (hi < 0 || lo > 360) continue;
-            lines.push(run.map(([ra, dec]) => {
-              const xx = (ra + k * 360) / 360 * W;
-              const yy = (hemi === 'N' ? (90 - dec) / 90 * H : (-dec) / 90 * H) - yShift;
-              return [xx, yy];
-            }));
+        const run = line.map((p) => [centerRa + wrap180(p[0] - centerRa), p[1]]);
+        const ras = run.map((p) => p[0]);
+        const minRa = Math.min(...ras), maxRa = Math.max(...ras);
+        // 取落在 [seam, seam+360] 窗口内的副本（跨接缝的在窗口边缘裁剪，绝不越出内容矩形）
+        const k0 = Math.floor((fit.seam - maxRa) / 360);
+        for (let k = k0; k <= k0 + 1; k++) {
+          const shift = k * 360;
+          if (maxRa + shift < fit.seam - 1e-6 || minRa + shift > fit.seam + 360 + 1e-6) continue;
+          const shifted = run.map(([ra, dec]) => [ra + shift, dec]);
+          for (const piece of clipPolylineRA(shifted, fit.seam, fit.seam + 360)) {
+            lines.push(piece.map(([ra, dec]) => [
+              fit.L + (ra - fit.seam) / 360 * fit.w,
+              fitY(fit, dec),
+            ]));
           }
         }
       }
       if (!lines.length) continue;
-      const ctr = project(centerRa, clamp(c.dec, hemi === 'N' ? 0 : -90, hemi === 'N' ? 90 : 0), hemi, W, H);
-      ctr[0] = clamp(ctr[0], 28, W - 28);
-      ctr[1] = clamp(ctr[1] - yShift, 84, H - 28);
+      const ctr = fitProj(fit, centerRa, c.dec);
       cons.push({
         c, lines, ctr, labelR: 0,
         clickable: true,
@@ -169,14 +209,15 @@
       });
     }
 
-    // 标签避让（按大小排序，较大的星座优先放置标签）
-    const labelFont = clamp(Math.min(W, H) * 0.016, 11, 15);
+    // 标签避让（按大小排序，较大的星座优先放置标签），位置夹在内容矩形内
     const placed = [];
     const sorted = [...cons].sort((a, b) => b.c.nstars - a.c.nstars);
     for (const item of sorted) {
       item.showLabel = false;
       const w = item.c.zh.length * labelFont + 4;
-      const h = labelFont + 4;
+      const h = labelFont + 6;
+      item.ctr[0] = clamp(item.ctr[0], fit.L + 34, fit.R - 34);
+      item.ctr[1] = clamp(item.ctr[1], fit.T + h, fit.B - h * 0.5);
       const box = [item.ctr[0] - w / 2, item.ctr[1] - h / 2, w, h];
       let overlap = false;
       for (const b of placed) {
@@ -188,10 +229,9 @@
     const stars = [];
     for (const s of STARS) {
       const [lon, dec, mag, bv] = s;
-      if (hemi === 'N' ? dec < 0 : dec >= 0) continue;
-      const [x, y0] = project(lon, dec, hemi, W, H);
-      const y = y0 - yShift;
-      if (x < -4 || x > W + 4 || y < -4 || y > H + 4) continue;
+      if (dec < fit.decLo - 0.5 || dec > fit.decHi + 0.5) continue;
+      const [x, y] = fitProj(fit, lon, dec);
+      if (x < fit.L - 2 || x > fit.R + 2 || y < fit.T - 2 || y > fit.B + 2) continue;
       stars.push({ x, y, mag, bv, phase: Math.random() * 6.28, speed: 0.6 + Math.random() * 1.6 });
     }
 
@@ -207,7 +247,6 @@
     state.cx = state.W / 2;
     state.cy = state.H / 2;
     state.R = Math.min(state.W, state.H) * 0.42;
-    state.yShift = state.hemi === 'N' ? state.H * 0.05 : 0;
     makeBgStars();
     layout();
   }
@@ -245,25 +284,26 @@
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
 
-    // 平铺坐标网格：赤经竖线（每 2h）与赤纬横线（每 15°）
+    // 平铺坐标网格：只画在内容适配矩形内
+    const fit = state.fit;
     ctx.lineWidth = 1;
     ctx.strokeStyle = 'rgba(140,180,255,0.09)';
-    for (let a = 0; a <= 12; a++) {
-      const x = a / 12 * W;
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    for (let a = 0; a < 12; a++) {
+      const x = fitX(fit, a * 30);
+      ctx.beginPath(); ctx.moveTo(x, fit.T); ctx.lineTo(x, fit.B); ctx.stroke();
     }
-    const yShift = state.yShift;
-    for (let dec = 15; dec < 90; dec += 15) {
-      const y = (hemi === 'N' ? (90 - dec) / 90 * H : dec / 90 * H) - yShift;
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    const decStart = Math.ceil(fit.decLo / 15) * 15;
+    for (let dec = decStart; dec <= fit.decHi; dec += 15) {
+      const y = fitY(fit, dec);
+      ctx.beginPath(); ctx.moveTo(fit.L, y); ctx.lineTo(fit.R, y); ctx.stroke();
     }
     ctx.strokeStyle = 'rgba(140,180,255,0.16)';
-    ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
-    // 赤道线
+    ctx.strokeRect(fit.L + 0.5, fit.T + 0.5, fit.w - 1, fit.h - 1);
+    // 赤道线（北：矩形底边；南：矩形顶边）
     ctx.strokeStyle = 'rgba(140,180,255,0.26)';
     ctx.beginPath();
-    if (hemi === 'N') { ctx.moveTo(0, H - yShift - 0.5); ctx.lineTo(W, H - yShift - 0.5); }
-    else { ctx.moveTo(0, 0.5); ctx.lineTo(W, 0.5); }
+    const eqY = hemi === 'N' ? fit.B : fit.T;
+    ctx.moveTo(fit.L, eqY + 0.5); ctx.lineTo(fit.R, eqY + 0.5);
     ctx.stroke();
 
     // 网格刻度文字
@@ -272,18 +312,19 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let a = 0; a < 12; a++) {
-      ctx.fillText(`${a * 2}h`, a / 12 * W + 22, H - 14);
+      const x = fitX(fit, a * 30);
+      if (x < fit.L - 20 || x > fit.R + 20) continue;
+      ctx.fillText(`${a * 2}h`, clamp(x, fit.L + 14, fit.R - 14), H - 12);
     }
     ctx.textAlign = 'left';
-    for (let dec = 15; dec < 90; dec += 15) {
-      const y = (hemi === 'N' ? (90 - dec) / 90 * H : dec / 90 * H) - yShift;
-      ctx.fillText(hemi === 'N' ? `+${dec}°` : `-${dec}°`, 10, Math.max(12, Math.min(H - 12, y - 8)));
+    for (let dec = decStart; dec <= fit.decHi; dec += 15) {
+      const y = fitY(fit, dec);
+      ctx.fillText(hemi === 'N' ? `+${dec}°` : `-${dec}°`, fit.L + 10, clamp(y - 8, fit.T + 12, fit.B - 12));
     }
-    ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(190,215,255,0.5)';
     ctx.font = '12px "Microsoft YaHei", sans-serif';
-    if (hemi === 'N') ctx.fillText('北天极 +90°', W / 2, 12);
-    else ctx.fillText('南天极 −90°', W / 2, H - 12);
+    if (hemi === 'N') ctx.fillText('北天极 +90°', fit.L + 10, fit.T + 14);
+    else ctx.fillText('南天极 −90°', fit.L + 10, fit.B - 14);
 
     // 背景星
     for (const s of proj.stars) {
@@ -436,7 +477,6 @@
     state.hover = null;
     hoverCard.hidden = true;
     hemiButtons.forEach((b) => b.classList.toggle('on', b.dataset.hemi === h));
-    state.yShift = state.hemi === 'N' ? state.H * 0.05 : 0;
     layout();
     updateCount();
   }
