@@ -11,7 +11,16 @@
 
   const sky = document.getElementById('sky');
   const ctx = sky.getContext('2d');
-  const skyScroll = document.getElementById('sky-scroll');
+  let skyScroll = document.getElementById('sky-scroll');
+  // 兼容旧缓存里的 index.html（没有 .sky-scroll 包裹层）：运行时自动补上，避免手机端空白
+  if (!skyScroll) {
+    skyScroll = document.createElement('div');
+    skyScroll.id = 'sky-scroll';
+    skyScroll.className = 'sky-scroll';
+    skyScroll.style.cssText = 'position:absolute;inset:0;overflow:auto;-webkit-overflow-scrolling:touch;';
+    sky.parentNode.insertBefore(skyScroll, sky);
+    skyScroll.appendChild(sky);
+  }
   const skyView = document.getElementById('sky-view');
   const detailView = document.getElementById('detail-view');
   const hoverCard = document.getElementById('hover-card');
