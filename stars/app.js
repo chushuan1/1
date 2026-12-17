@@ -11,6 +11,7 @@
 
   const sky = document.getElementById('sky');
   const ctx = sky.getContext('2d');
+  const skyScroll = document.getElementById('sky-scroll');
   const skyView = document.getElementById('sky-view');
   const detailView = document.getElementById('detail-view');
   const hoverCard = document.getElementById('hover-card');
@@ -36,7 +37,7 @@
     hemi: new URLSearchParams(location.search).get('hemi') === 'S' ? 'S' : 'N',
     hover: null,
     mouse: { x: -9999, y: -9999 },
-    W: 0, H: 0, dpr: 1, cx: 0, cy: 0, R: 0, fit: null,
+    W: 0, H: 0, dpr: 1, cx: 0, cy: 0, R: 0, fit: null, small: false,
     proj: null,
     bgStars: [],
     view: 'sky',
@@ -78,8 +79,8 @@
   function computeFit(hemi, W, H) {
     const padX = Math.max(14, W * 0.03);
     const L = padX, R = W - padX;
-    const T = Math.min(62, H * 0.12);
-    const B = H - Math.min(52, H * 0.1);
+    const T = state.small ? 96 : Math.min(62, H * 0.12);
+    const B = H - (state.small ? 64 : Math.min(52, H * 0.1));
     let decLo = Infinity, decHi = -Infinity;
     const runs = [];
     for (const c of CONS) {
@@ -240,8 +241,21 @@
 
   function resize() {
     state.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    state.W = sky.clientWidth || window.innerWidth;
-    state.H = sky.clientHeight || window.innerHeight;
+    const vw = skyScroll.clientWidth || window.innerWidth;
+    const vh = skyScroll.clientHeight || window.innerHeight;
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const small = vw < 760 || (coarse && vw < 1000);
+    state.small = small;
+    // 小屏（手机/平板）：把星图画布放大到可读的最小逻辑尺寸，外层容器可横向/纵向滑动
+    if (small) {
+      state.W = Math.max(vw, 1280);
+      state.H = Math.max(vh, Math.round(state.W * 0.58));
+    } else {
+      state.W = vw;
+      state.H = vh;
+    }
+    sky.style.width = state.W + 'px';
+    sky.style.height = state.H + 'px';
     sky.width = Math.round(state.W * state.dpr);
     sky.height = Math.round(state.H * state.dpr);
     state.cx = state.W / 2;
@@ -456,6 +470,7 @@
   }
 
   sky.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return; // 触屏滑动时不显示悬浮卡
     const rect = sky.getBoundingClientRect();
     updateHover(e.clientX - rect.left, e.clientY - rect.top);
   });
