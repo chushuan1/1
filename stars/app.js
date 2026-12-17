@@ -67,12 +67,51 @@
     return `${dec >= 0 ? '+' : '-'}${d.toFixed(1)}°`;
   }
 
-  /* ------------- 星空投影（极射赤平投影，以北天极/南天极为中心） ------------- */
-  function project(lon, dec, hemi, cx, cy, R) {
-    const theta = hemi === 'N' ? 90 - dec : 90 + dec; // 距离极点的极角（度）
-    const r = R * Math.tan(theta * Math.PI / 360);
-    const a = lon * Math.PI / 180;
-    return [cx + r * Math.cos(a), cy - r * Math.sin(a), r];
+  /* ------------- 星空投影（等距圆柱投影，整页平铺，横轴赤经 0h–24h，纵轴赤纬） ------------- */
+  const wrap360 = (ra) => ((ra % 360) + 360) % 360;
+  const wrap180 = (d) => {
+    let v = ((d + 180) % 360 + 360) % 360 - 180;
+    return v;
+  };
+  // 返回屏幕坐标：横轴 RA(0–360°)，纵轴按所选半球铺满整页（北：+90 在上、0 在下；南：0 在上、-90 在下）
+  function project(ra, dec, hemi, W, H) {
+    const x = wrap360(ra) / 360 * W;
+    const y = hemi === 'N' ? (90 - dec) / 90 * H : (-dec) / 90 * H;
+    return [x, y];
+  }
+  // 把折线按所选半球的赤纬范围裁剪（跨赤道/跨极点的连线自动截断）
+  function clipPolyline(points, hemi) {
+    const lo = hemi === 'N' ? 0 : -90, hi = hemi === 'N' ? 90 : 0;
+    const runs = [];
+    let cur = [];
+    for (let i = 0; i < points.length - 1; i++) {
+      const x1 = points[i][0], y1 = points[i][1], x2 = points[i + 1][0], y2 = points[i + 1][1];
+      const dy = y2 - y1;
+      let t0 = 0, t1 = 1, ok = true;
+      if (dy === 0) {
+        if (y1 < lo || y1 > hi) ok = false;
+      } else {
+        const tA = (lo - y1) / dy, tB = (hi - y1) / dy;
+        t0 = Math.max(t0, Math.min(tA, tB));
+        t1 = Math.min(t1, Math.max(tA, tB));
+        if (t0 > t1) ok = false;
+      }
+      if (!ok) { if (cur.length >= 2) runs.push(cur); cur = []; continue; }
+      const ax = x1 + (x2 - x1) * t0, ay = y1 + dy * t0;
+      const bx = x1 + (x2 - x1) * t1, by = y1 + dy * t1;
+      if (cur.length === 0) {
+        cur.push([ax, ay]);
+      } else {
+        const last = cur[cur.length - 1];
+        if (Math.hypot(last[0] - ax, last[1] - ay) > 1e-6) {
+          if (cur.length >= 2) runs.push(cur);
+          cur = [[ax, ay]];
+        }
+      }
+      cur.push([bx, by]);
+    }
+    if (cur.length >= 2) runs.push(cur);
+    return runs;
   }
 
   function makeBgStars() {
@@ -92,55 +131,50 @@
   }
 
   function layout() {
-    const { hemi, cx, cy, R } = state;
+    const { hemi, W, H } = state;
     const cons = [];
     for (const c of CONS) {
+      if (c.hemi !== hemi) continue;
+      const centerRa = wrap360(c.ra);
       const lines = [];
-      let visible = false;
       for (const line of c.lines) {
-        const pts = [];
-        for (const p of line) {
-          const pr = project(p[0], p[1], hemi, cx, cy, R);
-          if (pr[2] > R + 12) continue;
-          pts.push([pr[0], pr[1]]);
-          if (pr[2] <= R) visible = true;
+        // 以星座中心赤经展开经度，避免跨 0h/24h 接缝的连线断裂
+        const unwrapped = line.map((p) => [centerRa + wrap180(p[0] - centerRa), p[1]]);
+        for (const run of clipPolyline(unwrapped, hemi)) {
+          const ras = run.map((p) => p[0]);
+          const minRa = Math.min(...ras), maxRa = Math.max(...ras);
+          for (let k = -2; k <= 2; k++) {
+            const lo = minRa + k * 360, hi = maxRa + k * 360;
+            if (hi < 0 || lo > 360) continue;
+            lines.push(run.map(([ra, dec]) => {
+              const xx = (ra + k * 360) / 360 * W;
+              const yy = hemi === 'N' ? (90 - dec) / 90 * H : (-dec) / 90 * H;
+              return [xx, yy];
+            }));
+          }
         }
-        if (pts.length >= 2) lines.push(pts);
       }
-      const ctr = project(c.ra, c.dec, hemi, cx, cy, R);
-      if (!visible && (c.hemi !== hemi || ctr[2] > R * 1.02)) continue;
-      if (c.hemi !== hemi) {
-        // 本半球星座若另一半连线越过赤道也允许被看到，但只在中心落入本半球时参与标签与点击
-        const labelR = ctr[2];
-        cons.push({
-          c, lines, ctr, labelR,
-          clickable: c.hemi === hemi,
-          segs: lines.flatMap((pts) => {
-            const segs = [];
-            for (let i = 0; i < pts.length - 1; i++) segs.push([pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]]);
-            return segs;
-          }),
-        });
-      } else {
-        cons.push({
-          c, lines, ctr, labelR: ctr[2],
-          clickable: true,
-          segs: lines.flatMap((pts) => {
-            const segs = [];
-            for (let i = 0; i < pts.length - 1; i++) segs.push([pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]]);
-            return segs;
-          }),
-        });
-      }
+      if (!lines.length) continue;
+      const ctr = project(centerRa, clamp(c.dec, hemi === 'N' ? 0 : -90, hemi === 'N' ? 90 : 0), hemi, W, H);
+      ctr[0] = clamp(ctr[0], 28, W - 28);
+      ctr[1] = clamp(ctr[1], 84, H - 28);
+      cons.push({
+        c, lines, ctr, labelR: 0,
+        clickable: true,
+        segs: lines.flatMap((pts) => {
+          const segs = [];
+          for (let i = 0; i < pts.length - 1; i++) segs.push([pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]]);
+          return segs;
+        }),
+      });
     }
 
     // 标签避让（按大小排序，较大的星座优先放置标签）
-    const labelFont = clamp(R * 0.036, 10, 14);
+    const labelFont = clamp(Math.min(W, H) * 0.016, 11, 15);
     const placed = [];
     const sorted = [...cons].sort((a, b) => b.c.nstars - a.c.nstars);
     for (const item of sorted) {
       item.showLabel = false;
-      if (!item.clickable || item.labelR > R * 0.95) continue;
       const w = item.c.zh.length * labelFont + 4;
       const h = labelFont + 4;
       const box = [item.ctr[0] - w / 2, item.ctr[1] - h / 2, w, h];
@@ -155,9 +189,9 @@
     for (const s of STARS) {
       const [lon, dec, mag, bv] = s;
       if (hemi === 'N' ? dec < 0 : dec >= 0) continue;
-      const pr = project(lon, dec, hemi, cx, cy, R);
-      if (pr[2] > R + 2) continue;
-      stars.push({ x: pr[0], y: pr[1], mag, bv, phase: Math.random() * 6.28, speed: 0.6 + Math.random() * 1.6 });
+      const [x, y] = project(lon, dec, hemi, W, H);
+      if (x < -4 || x > W + 4 || y < -4 || y > H + 4) continue;
+      stars.push({ x, y, mag, bv, phase: Math.random() * 6.28, speed: 0.6 + Math.random() * 1.6 });
     }
 
     state.proj = { cons, stars, labelFont };
@@ -201,49 +235,52 @@
       ctx.fill();
     }
 
-    // 半球圆盘底色 + 裁剪
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    ctx.clip();
-
-    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
-    g.addColorStop(0, hemi === 'N' ? 'rgba(16,34,70,0.70)' : 'rgba(30,26,70,0.70)');
-    g.addColorStop(0.75, 'rgba(8,16,36,0.62)');
-    g.addColorStop(1, 'rgba(4,8,18,0.55)');
+    // 整页平铺底图（无圆形边界）
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, hemi === 'N' ? 'rgba(10,22,48,0.72)' : 'rgba(22,18,56,0.72)');
+    g.addColorStop(0.55, 'rgba(8,16,36,0.66)');
+    g.addColorStop(1, 'rgba(4,8,18,0.82)');
     ctx.fillStyle = g;
-    ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+    ctx.fillRect(0, 0, W, H);
 
-    // 坐标网格：赤纬圈（极点距 30°/60°/90°）与赤经辐线（每 30°）
+    // 平铺坐标网格：赤经竖线（每 2h）与赤纬横线（每 15°）
     ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(140,180,255,0.10)';
-    for (const thetaDeg of [30, 60]) {
-      const rr = R * Math.tan(thetaDeg * Math.PI / 360);
-      ctx.beginPath();
-      ctx.arc(cx, cy, rr, 0, Math.PI * 2);
-      ctx.stroke();
+    ctx.strokeStyle = 'rgba(140,180,255,0.09)';
+    for (let a = 0; a <= 12; a++) {
+      const x = a / 12 * W;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
     }
+    for (let dec = 15; dec < 90; dec += 15) {
+      const y = hemi === 'N' ? (90 - dec) / 90 * H : dec / 90 * H;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(140,180,255,0.16)';
+    ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
+    // 赤道线
+    ctx.strokeStyle = 'rgba(140,180,255,0.26)';
     ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    if (hemi === 'N') { ctx.moveTo(0, H - 0.5); ctx.lineTo(W, H - 0.5); }
+    else { ctx.moveTo(0, 0.5); ctx.lineTo(W, 0.5); }
     ctx.stroke();
-    for (let a = 0; a < 12; a++) {
-      const ang = (a * 30) * Math.PI / 180;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + R * Math.cos(ang), cy - R * Math.sin(ang));
-      ctx.stroke();
-    }
+
     // 网格刻度文字
-    ctx.fillStyle = 'rgba(160,190,235,0.35)';
+    ctx.fillStyle = 'rgba(160,190,235,0.40)';
     ctx.font = '10px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let a = 0; a < 12; a++) {
-      const ang = (a * 30) * Math.PI / 180;
-      const lx = cx + (R - 14) * Math.cos(ang);
-      const ly = cy - (R - 14) * Math.sin(ang);
-      ctx.fillText(`${a * 2}h`, lx, ly);
+      ctx.fillText(`${a * 2}h`, a / 12 * W + 22, H - 14);
     }
+    ctx.textAlign = 'left';
+    for (let dec = 15; dec < 90; dec += 15) {
+      const y = hemi === 'N' ? (90 - dec) / 90 * H : dec / 90 * H;
+      ctx.fillText(hemi === 'N' ? `+${dec}°` : `-${dec}°`, 10, Math.max(12, Math.min(H - 12, y - 8)));
+    }
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(190,215,255,0.5)';
+    ctx.font = '12px "Microsoft YaHei", sans-serif';
+    if (hemi === 'N') ctx.fillText('北天极 +90°', W / 2, 12);
+    else ctx.fillText('南天极 −90°', W / 2, H - 12);
 
     // 背景星
     for (const s of proj.stars) {
@@ -308,32 +345,7 @@
         ctx.fillText(item.c.zh, item.ctr[0], item.ctr[1]);
       }
     }
-    ctx.restore();
-
-    // 圆环光晕
-    const ring = ctx.createRadialGradient(cx, cy, R * 0.86, cx, cy, R * 1.06);
-    ring.addColorStop(0, 'rgba(127,215,255,0)');
-    ring.addColorStop(0.62, hemi === 'N' ? 'rgba(127,215,255,0.10)' : 'rgba(210,160,255,0.10)');
-    ring.addColorStop(1, 'rgba(127,215,255,0)');
-    ctx.fillStyle = ring;
-    ctx.beginPath();
-    ctx.arc(cx, cy, R * 1.06, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = hemi === 'N' ? 'rgba(127,215,255,0.35)' : 'rgba(210,160,255,0.35)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // 天极标记
-    ctx.fillStyle = 'rgba(190,215,255,0.5)';
-    ctx.font = '12px "Microsoft YaHei", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(hemi === 'N' ? '北天极 ✦' : '南天极 ✧', cx, cy - 10);
-
-    // 小提示：刻度环
-    // 鼠标悬停十字线（若有）
+    // 鼠标悬停高亮圈
     if (state.hover) {
       const p = state.hover.ctr;
       ctx.strokeStyle = 'rgba(255,214,120,0.28)';
