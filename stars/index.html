@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>星空 · 星座控制台</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section id="sky-view" class="view">
+  <canvas id="sky"></canvas>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-star">✦</span>
+      <span class="brand-name">星座控制台</span>
+      <span class="brand-sub">CONSTELLATION SKY</span>
+    </div>
+    <div class="hemi-switch" role="group" aria-label="切换南北半球">
+      <button type="button" data-hemi="N" class="on">北半球</button>
+      <button type="button" data-hemi="S">南半球</button>
+    </div>
+    <div class="top-right">
+      <span id="sky-count" class="chip"></span>
+      <span id="sky-clock" class="chip clock"></span>
+    </div>
+  </header>
+
+  <div id="hover-card" class="hover-card" hidden>
+    <div class="hc-zh"></div>
+    <div class="hc-la"></div>
+    <div class="hc-tool"></div>
+  </div>
+
+  <div class="bottom-hint">
+    <span class="dot"></span>点击任意星座，进入它的专属页面与内置工具
+  </div>
+</section>
+
+<section id="detail-view" class="view" hidden>
+  <header class="detail-top">
+    <button id="back-btn" type="button" class="back-btn">← 返回星空</button>
+    <div class="detail-nav">
+      <button id="prev-btn" type="button" class="mini-btn" title="上一个星座">‹ 上一个</button>
+      <button id="next-btn" type="button" class="mini-btn" title="下一个星座">下一个 ›</button>
+    </div>
+  </header>
+
+  <div class="detail-grid">
+    <div class="detail-left card">
+      <canvas id="mini"></canvas>
+      <div class="d-title">
+        <h1 id="d-zh"></h1>
+        <div id="d-la" class="d-la"></div>
+      </div>
+      <p id="d-desc" class="d-desc"></p>
+      <div id="d-info" class="info-grid"></div>
+    </div>
+
+    <div class="detail-right card">
+      <div class="tool-head">
+        <div class="tool-tag">内置工具</div>
+        <h2 id="tool-name"></h2>
+        <p id="tool-desc"></p>
+      </div>
+      <div id="tool-body" class="tool-body"></div>
+    </div>
+  </div>
+</section>
+
+<script src="data.js"></script>
+<script src="tools.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

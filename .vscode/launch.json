@@ -1,0 +1,12 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Stars (Edge Debug)",
+      "type": "msedge",
+      "request": "launch",
+      "url": "file:///E:/2/1/stars/index.html",
+      "webRoot": "${workspaceFolder}/stars"
+    }
+  ]
+}
